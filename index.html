@@ -1,0 +1,790 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<!--
+  ============================================================
+  Programme    : NEXXAT CheckList Manager
+  Auteur       : ODET François © 2025 NEXXAT
+  Version      : 1.2.0
+  Date création: 2025-02-24
+  Langage      : HTML5 / CSS3 / JavaScript ES6+
+  Sourcé par   : Claude IA
+  ------------------------------------------------------------
+  Historique des versions :
+  v1.0.0 - 2025-02-24 : Création initiale
+           - Saisie de tâches avec assignation à un groupe
+           - Affichage des tâches par groupe (tâches à faire)
+           - Case à cocher → tâche barrée/grisée + déplacée
+             dans la liste "Tâches soldées"
+           - Persistance localStorage
+           - Gestion des groupes (création / suppression)
+
+  v1.1.0 - 2025-02-24 : Évolutions
+           - Édition inline du libellé d'une tâche (bouton ✏️)
+           - Changement de groupe d'une tâche en mode édition
+           - Confirmation ajout groupe au sélecteur
+           - Suppression du "➕" dans le titre "Nouvelle tâche"
+
+  v1.2.0 - 2025-02-24 : PWA Android + persistance IndexedDB
+           - Remplacement localStorage → IndexedDB
+             (compatible file://, Chrome, Firefox, Android)
+           - Manifest PWA (installable sur Android)
+           - Service Worker (mode hors-ligne)
+           - Interface responsive optimisée mobile
+           - Bouton "Installer l'application" affiché
+             automatiquement sur Android Chrome
+  ============================================================
+-->
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#e8c547" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>NEXXAT — CheckList Manager</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon-192.png" />
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg:        #0e0f13;
+      --surface:   #16181f;
+      --card:      #1d2029;
+      --border:    #2a2d3a;
+      --accent:    #e8c547;
+      --accent2:   #4ecdc4;
+      --text:      #f0f0f0;
+      --muted:     #6b7280;
+      --done-bg:   #13151a;
+      --done-text: #3d404a;
+      --radius:    12px;
+      --shadow:    0 4px 24px rgba(0,0,0,.45);
+      --safe-top:  env(safe-area-inset-top, 0px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'DM Sans', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 0 0 80px;
+    }
+
+    /* ── HEADER ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: calc(14px + var(--safe-top)) 20px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      gap: 12px;
+    }
+    .logo {
+      font-family: 'Syne', sans-serif;
+      font-weight: 800;
+      font-size: 1.2rem;
+      letter-spacing: .06em;
+      color: var(--accent);
+      white-space: nowrap;
+    }
+    .logo span {
+      color: var(--text);
+      font-weight: 400;
+      font-size: .85rem;
+      margin-left: 8px;
+      opacity: .6;
+    }
+    .version-badge {
+      font-size: .65rem;
+      color: var(--muted);
+      letter-spacing: .04em;
+      text-align: right;
+      line-height: 1.4;
+    }
+
+    /* Bouton installer PWA */
+    #installBtn {
+      display: none;
+      background: var(--accent);
+      color: #0e0f13;
+      border: none;
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      font-size: .78rem;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    /* ── LAYOUT ── */
+    main {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 20px 14px 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 680px) {
+      main { grid-template-columns: 1fr; gap: 16px; }
+    }
+
+    /* ── PANEL ── */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      overflow: hidden;
+    }
+    .panel-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .panel-header h2 {
+      font-family: 'Syne', sans-serif;
+      font-size: .95rem;
+      font-weight: 700;
+      letter-spacing: .04em;
+      flex: 1;
+    }
+    .badge-count {
+      background: var(--accent);
+      color: #0e0f13;
+      font-size: .7rem;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 20px;
+      font-family: 'Syne', sans-serif;
+    }
+    .badge-done { background: var(--muted); color: var(--bg); }
+
+    /* ── FORM ── */
+    .form-zone {
+      padding: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+    .form-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .form-row:last-child { margin-bottom: 0; }
+
+    input[type="text"], select {
+      flex: 1;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 9px 12px;
+      font-family: 'DM Sans', sans-serif;
+      font-size: .88rem;
+      outline: none;
+      transition: border-color .2s;
+      min-width: 0;
+    }
+    input[type="text"]::placeholder { color: var(--muted); }
+    input[type="text"]:focus, select:focus { border-color: var(--accent); }
+    select { cursor: pointer; }
+    select option { background: var(--surface); }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      font-size: .82rem;
+      letter-spacing: .03em;
+      transition: opacity .15s, transform .1s;
+    }
+    button:active { transform: scale(.95); }
+    button:hover  { opacity: .88; }
+
+    .btn-primary   { background: var(--accent); color: #0e0f13; padding: 9px 16px; white-space: nowrap; }
+    .btn-secondary { background: var(--border); color: var(--text); padding: 9px 12px; white-space: nowrap; }
+    .btn-danger    {
+      background: transparent; color: #e55; padding: 5px 8px;
+      font-size: .75rem; border: 1px solid #e5555555; border-radius: 6px;
+    }
+    .btn-danger:hover { background: #e5555520; opacity: 1; }
+
+    /* ── GROUPES CHIPS ── */
+    .groups-zone {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+    .groups-label { font-size: .72rem; color: var(--muted); margin-right: 2px; }
+    .group-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 3px 10px;
+      font-size: .75rem;
+      color: var(--text);
+    }
+    .chip-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+    .chip-del {
+      background: none; border: none; color: var(--muted);
+      font-size: .85rem; padding: 0 0 0 2px; cursor: pointer; line-height: 1;
+    }
+    .chip-del:hover { color: #e55; }
+
+    /* ── TASK LIST ── */
+    .task-list { padding: 8px 0; min-height: 50px; }
+    .group-section { margin-bottom: 2px; }
+    .group-label {
+      padding: 7px 14px 3px;
+      font-size: .68rem;
+      font-family: 'Syne', sans-serif;
+      font-weight: 700;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--muted);
+    }
+    .glabel-dot { width: 6px; height: 6px; border-radius: 50%; }
+
+    .task-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 12px 10px 14px;
+      border-bottom: 1px solid var(--border);
+      transition: background .15s;
+      animation: slideIn .2s ease;
+    }
+    .task-item:last-child { border-bottom: none; }
+    .task-item:hover { background: var(--surface); }
+    .task-item:hover .task-actions { opacity: 1; }
+
+    @keyframes slideIn {
+      from { opacity: 0; transform: translateY(-5px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* Checkbox */
+    .task-check {
+      appearance: none;
+      width: 19px; height: 19px;
+      border: 2px solid var(--border);
+      border-radius: 5px;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background .15s, border-color .15s;
+      position: relative;
+    }
+    .task-check:checked { background: var(--accent2); border-color: var(--accent2); }
+    .task-check:checked::after {
+      content: '✓';
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: .65rem;
+      color: #0e0f13;
+      font-weight: 700;
+    }
+
+    /* Corps tâche */
+    .task-body { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .task-text { font-size: .88rem; line-height: 1.35; word-break: break-word; }
+    .task-group-tag {
+      font-size: .67rem; padding: 2px 7px; border-radius: 10px;
+      font-family: 'Syne', sans-serif; font-weight: 600;
+      opacity: .8; white-space: nowrap; flex-shrink: 0;
+    }
+
+    /* Actions */
+    .task-actions { display: flex; gap: 3px; opacity: 0; transition: opacity .15s; flex-shrink: 0; }
+    /* Sur mobile : toujours visible */
+    @media (max-width: 680px) { .task-actions { opacity: 1; } }
+    .task-item.editing .task-actions { opacity: 1; }
+    .btn-icon {
+      background: none; border: 1px solid transparent;
+      padding: 5px 7px; font-size: .85rem; color: var(--muted); border-radius: 6px;
+    }
+    .btn-icon:hover { background: var(--border); opacity: 1; color: var(--text); transform: none; }
+    .btn-icon.del:hover { color: #e55; border-color: #e5555555; background: #e5555515; }
+
+    /* ── ÉDITION INLINE ── */
+    .task-item.editing {
+      background: var(--surface);
+      border-left: 3px solid var(--accent);
+      align-items: flex-start;
+      padding-top: 12px;
+      padding-bottom: 12px;
+    }
+    .task-item .edit-zone       { display: none; }
+    .task-item.editing .edit-zone  { display: flex; }
+    .task-item.editing .task-body  { display: none; }
+    .edit-zone {
+      flex: 1; flex-direction: column; gap: 7px; min-width: 0;
+    }
+    .edit-zone input[type="text"] { padding: 7px 10px; font-size: .85rem; }
+    .edit-zone select             { padding: 7px 10px; font-size: .82rem; }
+    .edit-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn-save   { background: var(--accent); color: #0e0f13; padding: 6px 14px; font-size: .78rem; }
+    .btn-cancel { background: var(--border); color: var(--text); padding: 6px 12px; font-size: .78rem; }
+
+    /* Tâches soldées */
+    .task-item.done { background: var(--done-bg); }
+    .task-item.done .task-text { text-decoration: line-through; color: var(--done-text); }
+    .task-item.done .task-group-tag { opacity: .3; }
+
+    /* État vide */
+    .empty-state { text-align: center; padding: 28px 16px; color: var(--muted); font-size: .83rem; }
+    .empty-state .es-icon { font-size: 1.8rem; margin-bottom: 7px; opacity: .4; }
+
+    /* Toast notification */
+    #toast {
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(60px);
+      background: var(--accent); color: #0e0f13;
+      padding: 10px 22px; border-radius: 20px;
+      font-family: 'Syne', sans-serif; font-weight: 700; font-size: .82rem;
+      box-shadow: 0 4px 20px rgba(0,0,0,.4);
+      transition: transform .3s ease, opacity .3s ease;
+      opacity: 0; z-index: 999; white-space: nowrap;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    /* ── FOOTER ── */
+    footer {
+      text-align: center; margin-top: 30px;
+      font-size: .67rem; color: var(--muted); letter-spacing: .04em;
+      padding: 0 14px;
+    }
+    footer strong { color: var(--accent); font-family: 'Syne', sans-serif; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">NEXXAT <span>— CheckList</span></div>
+  <button id="installBtn" onclick="installPWA()">📲 Installer</button>
+  <div class="version-badge">v1.2.0 · 2025-02-24<br>© ODET François · Claude IA</div>
+</header>
+
+<main>
+
+  <!-- ══ COLONNE GAUCHE ══ -->
+  <div>
+    <div class="panel" style="margin-bottom:16px">
+      <div class="panel-header"><h2>Nouvelle tâche</h2></div>
+
+      <div class="form-zone">
+        <div class="form-row">
+          <input type="text" id="taskInput" placeholder="Libellé de la tâche…" maxlength="200" />
+        </div>
+        <div class="form-row">
+          <select id="groupSelect"></select>
+          <button class="btn-primary" onclick="addTask()">Ajouter</button>
+        </div>
+      </div>
+
+      <div class="groups-zone" id="groupsZone">
+        <span class="groups-label">Groupes :</span>
+      </div>
+
+      <div class="form-zone" style="border-bottom:none;padding-top:12px;">
+        <div class="form-row">
+          <input type="text" id="groupInput" placeholder="Nom du nouveau groupe…" maxlength="40" />
+          <button class="btn-secondary" onclick="addGroup()">Groupe</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-header">
+        <h2>📋 Tâches à faire</h2>
+        <span class="badge-count" id="todoCount">0</span>
+      </div>
+      <div class="task-list" id="todoList"></div>
+    </div>
+  </div>
+
+  <!-- ══ COLONNE DROITE ══ -->
+  <div>
+    <div class="panel">
+      <div class="panel-header">
+        <h2>✅ Tâches soldées</h2>
+        <span class="badge-count badge-done" id="doneCount">0</span>
+        <button class="btn-danger" onclick="clearDone()">Vider</button>
+      </div>
+      <div class="task-list" id="doneList"></div>
+    </div>
+  </div>
+
+</main>
+
+<footer>
+  <strong>NEXXAT</strong> — CheckList Manager v1.2.0 &nbsp;|&nbsp;
+  © 2025 ODET François &nbsp;|&nbsp; Sourcé par Claude IA
+</footer>
+
+<div id="toast"></div>
+
+<script>
+/* ============================================================
+   NEXXAT CheckList Manager — v1.2.0
+   Auteur  : ODET François © 2025 NEXXAT
+   Sourcé par Claude IA
+   ============================================================ */
+
+// ── Enregistrement du Service Worker
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
+// ── Bouton d'installation PWA (Android Chrome)
+let deferredPrompt = null;
+window.addEventListener('beforeinstallprompt', e => {
+  e.preventDefault();
+  deferredPrompt = e;
+  document.getElementById('installBtn').style.display = 'block';
+});
+function installPWA() {
+  if (!deferredPrompt) return;
+  deferredPrompt.prompt();
+  deferredPrompt.userChoice.then(() => {
+    deferredPrompt = null;
+    document.getElementById('installBtn').style.display = 'none';
+  });
+}
+
+// ── Palette couleurs
+const PALETTE = [
+  '#e8c547','#4ecdc4','#ff6b6b','#a78bfa','#34d399',
+  '#f97316','#60a5fa','#f472b6','#a3e635','#fb923c'
+];
+
+// ── État en mémoire
+let state = { groups: [], tasks: [] };
+let editingId = null;
+
+// ════════════════════════════════════════════════
+// INDEXEDDB — Persistance des données
+// ════════════════════════════════════════════════
+const DB_NAME    = 'nexxat_cl';
+const DB_VERSION = 1;
+let db = null;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = e => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains('state')) {
+        d.createObjectStore('state', { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = e => { db = e.target.result; resolve(db); };
+    req.onerror   = () => reject(req.error);
+  });
+}
+
+function dbSave() {
+  if (!db) return;
+  const tx    = db.transaction('state', 'readwrite');
+  const store = tx.objectStore('state');
+  store.put({ id: 'main', data: state });
+}
+
+function dbLoad() {
+  return new Promise((resolve) => {
+    if (!db) { resolve(); return; }
+    const tx    = db.transaction('state', 'readonly');
+    const store = tx.objectStore('state');
+    const req   = store.get('main');
+    req.onsuccess = () => {
+      if (req.result && req.result.data) {
+        state = req.result.data;
+      }
+      // Groupe par défaut si vide
+      if (!state.groups || !state.groups.length) {
+        state.groups = [{ id: uid(), name: 'Général', color: PALETTE[0] }];
+        dbSave();
+      }
+      resolve();
+    };
+    req.onerror = () => resolve();
+  });
+}
+
+// ── Utilitaires
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2,6); }
+function groupById(id) { return state.groups.find(g => g.id === id); }
+function escHtml(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Toast notification
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+// ════════════════════════════════════════════════
+// RENDU — Groupes
+// ════════════════════════════════════════════════
+function renderGroups() {
+  const zone = document.getElementById('groupsZone');
+  const sel  = document.getElementById('groupSelect');
+
+  while (zone.children.length > 1) zone.removeChild(zone.lastChild);
+  sel.innerHTML = '';
+
+  state.groups.forEach(g => {
+    const chip = document.createElement('div');
+    chip.className = 'group-chip';
+    chip.innerHTML = `
+      <span class="chip-dot" style="background:${g.color}"></span>
+      ${escHtml(g.name)}
+      <button class="chip-del" onclick="deleteGroup('${g.id}')">×</button>`;
+    zone.appendChild(chip);
+
+    const opt = document.createElement('option');
+    opt.value = g.id;
+    opt.textContent = g.name;
+    sel.appendChild(opt);
+  });
+}
+
+// ════════════════════════════════════════════════
+// RENDU — Tâches
+// ════════════════════════════════════════════════
+function renderTasks() {
+  const todoList = document.getElementById('todoList');
+  const doneList = document.getElementById('doneList');
+  todoList.innerHTML = '';
+  doneList.innerHTML = '';
+
+  const todo = state.tasks.filter(t => !t.done);
+  const done = state.tasks.filter(t =>  t.done);
+
+  if (!todo.length) {
+    todoList.innerHTML = `<div class="empty-state"><div class="es-icon">🎯</div>Aucune tâche en cours</div>`;
+  } else {
+    const map = {};
+    todo.forEach(t => { if (!map[t.groupId]) map[t.groupId] = []; map[t.groupId].push(t); });
+    Object.keys(map).forEach(gid => {
+      const g   = groupById(gid);
+      const sec = document.createElement('div');
+      sec.className = 'group-section';
+      sec.innerHTML = `
+        <div class="group-label">
+          <span class="glabel-dot" style="background:${g ? g.color : '#888'}"></span>
+          ${escHtml(g ? g.name : 'Groupe supprimé')}
+        </div>`;
+      map[gid].forEach(t => sec.appendChild(taskEl(t)));
+      todoList.appendChild(sec);
+    });
+  }
+
+  if (!done.length) {
+    doneList.innerHTML = `<div class="empty-state"><div class="es-icon">✨</div>Aucune tâche soldée</div>`;
+  } else {
+    done.forEach(t => doneList.appendChild(taskEl(t)));
+  }
+
+  document.getElementById('todoCount').textContent = todo.length;
+  document.getElementById('doneCount').textContent = done.length;
+}
+
+// ── Construction élément tâche
+function taskEl(t) {
+  const g         = groupById(t.groupId);
+  const isEditing = (editingId === t.id);
+
+  const div = document.createElement('div');
+  div.className = 'task-item'
+    + (t.done    ? ' done'    : '')
+    + (isEditing ? ' editing' : '');
+  div.dataset.id = t.id;
+
+  const groupOptions = state.groups.map(gr =>
+    `<option value="${gr.id}" ${gr.id === t.groupId ? 'selected' : ''}>${escHtml(gr.name)}</option>`
+  ).join('');
+
+  div.innerHTML = `
+    <input type="checkbox" class="task-check" ${t.done ? 'checked' : ''}
+      onchange="toggleTask('${t.id}')" ${isEditing ? 'disabled' : ''} />
+
+    <div class="task-body">
+      <span class="task-text">${escHtml(t.text)}</span>
+      ${g ? `<span class="task-group-tag" style="background:${g.color}22;color:${g.color}">${escHtml(g.name)}</span>` : ''}
+    </div>
+
+    <div class="edit-zone">
+      <input type="text" class="edit-text-input"
+        value="${escHtml(t.text)}" maxlength="200"
+        onkeydown="handleEditKey(event,'${t.id}')" />
+      <select class="edit-group-select">${groupOptions}</select>
+      <div class="edit-actions">
+        <button class="btn-save"   onclick="saveEdit('${t.id}')">✔ Enregistrer</button>
+        <button class="btn-cancel" onclick="cancelEdit()">Annuler</button>
+      </div>
+    </div>
+
+    <div class="task-actions">
+      ${!t.done ? `<button class="btn-icon" onclick="startEdit('${t.id}')" title="Modifier">✏️</button>` : ''}
+      <button class="btn-icon del" onclick="deleteTask('${t.id}')" title="Supprimer">🗑</button>
+    </div>`;
+
+  if (isEditing) {
+    setTimeout(() => {
+      const inp = div.querySelector('.edit-text-input');
+      if (inp) { inp.focus(); inp.select(); }
+    }, 30);
+  }
+  return div;
+}
+
+// ════════════════════════════════════════════════
+// ACTIONS — Édition inline
+// ════════════════════════════════════════════════
+function startEdit(id)  { editingId = id;   renderTasks(); }
+function cancelEdit()   { editingId = null; renderTasks(); }
+
+function saveEdit(id) {
+  const item = document.querySelector(`.task-item[data-id="${id}"]`);
+  if (!item) return;
+  const newText  = item.querySelector('.edit-text-input').value.trim();
+  const newGroup = item.querySelector('.edit-group-select').value;
+  if (!newText) { item.querySelector('.edit-text-input').focus(); return; }
+  const t = state.tasks.find(t => t.id === id);
+  if (t) { t.text = newText; t.groupId = newGroup; }
+  editingId = null;
+  dbSave(); renderTasks();
+  showToast('✔ Tâche modifiée');
+}
+
+function handleEditKey(e, id) {
+  if (e.key === 'Enter')  saveEdit(id);
+  if (e.key === 'Escape') cancelEdit();
+}
+
+// ════════════════════════════════════════════════
+// ACTIONS — Tâches
+// ════════════════════════════════════════════════
+function addTask() {
+  const input = document.getElementById('taskInput');
+  const text  = input.value.trim();
+  const gid   = document.getElementById('groupSelect').value;
+  if (!text) { input.focus(); return; }
+  state.tasks.unshift({ id: uid(), text, groupId: gid, done: false, createdAt: Date.now() });
+  dbSave(); renderTasks();
+  input.value = '';
+  input.focus();
+  showToast('✔ Tâche ajoutée');
+}
+
+function toggleTask(id) {
+  const t = state.tasks.find(t => t.id === id);
+  if (!t) return;
+  t.done = !t.done;
+  if (editingId === id) editingId = null;
+  dbSave(); renderTasks();
+  if (t.done) showToast('✅ Tâche soldée !');
+}
+
+function deleteTask(id) {
+  state.tasks = state.tasks.filter(t => t.id !== id);
+  if (editingId === id) editingId = null;
+  dbSave(); renderTasks();
+  showToast('🗑 Tâche supprimée');
+}
+
+function clearDone() {
+  if (!state.tasks.some(t => t.done)) return;
+  if (!confirm('Supprimer définitivement toutes les tâches soldées ?')) return;
+  state.tasks = state.tasks.filter(t => !t.done);
+  dbSave(); renderTasks();
+  showToast('🗑 Liste soldée vidée');
+}
+
+// ════════════════════════════════════════════════
+// ACTIONS — Groupes
+// ════════════════════════════════════════════════
+function addGroup() {
+  const input = document.getElementById('groupInput');
+  const name  = input.value.trim();
+  if (!name) { input.focus(); return; }
+  if (state.groups.some(g => g.name.toLowerCase() === name.toLowerCase())) {
+    alert('Ce groupe existe déjà.'); return;
+  }
+  const color    = PALETTE[state.groups.length % PALETTE.length];
+  const newGroup = { id: uid(), name, color };
+  state.groups.push(newGroup);
+  dbSave();
+  input.value = '';
+
+  const selectIt = confirm(
+    `Groupe "${name}" créé.\n\nVoulez-vous le sélectionner pour la prochaine tâche ?`
+  );
+  renderGroups(); renderTasks();
+  if (selectIt) {
+    document.getElementById('groupSelect').value = newGroup.id;
+    document.getElementById('taskInput').focus();
+  }
+  showToast(`Groupe "${name}" créé`);
+}
+
+function deleteGroup(gid) {
+  if (state.groups.length === 1) {
+    alert('Impossible de supprimer le seul groupe restant.'); return;
+  }
+  const hasTask = state.tasks.some(t => t.groupId === gid && !t.done);
+  if (hasTask && !confirm('Ce groupe contient des tâches à faire. Supprimer quand même ?\n(Les tâches seront réassignées au premier groupe disponible.)')) return;
+  state.groups = state.groups.filter(g => g.id !== gid);
+  const fallback = state.groups[0].id;
+  state.tasks.forEach(t => { if (t.groupId === gid) t.groupId = fallback; });
+  if (editingId) { const et = state.tasks.find(t => t.id === editingId); if (!et) editingId = null; }
+  dbSave(); renderGroups(); renderTasks();
+  showToast('Groupe supprimé');
+}
+
+// ── Raccourcis clavier principaux
+document.getElementById('taskInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') addTask();
+});
+document.getElementById('groupInput').addEventListener('keydown', e => {
+  if (e.key === 'Enter') addGroup();
+});
+
+// ════════════════════════════════════════════════
+// INIT — Ouverture IndexedDB puis rendu
+// ════════════════════════════════════════════════
+openDB()
+  .then(() => dbLoad())
+  .then(() => { renderGroups(); renderTasks(); })
+  .catch(() => {
+    // Fallback si IndexedDB indisponible
+    if (!state.groups.length) state.groups.push({ id: uid(), name: 'Général', color: PALETTE[0] });
+    renderGroups(); renderTasks();
+  });
+</script>
+</body>
+</html>
